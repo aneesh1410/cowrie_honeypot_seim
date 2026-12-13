@@ -101,7 +101,7 @@ Only target your own honeypot.
 
 ```bash
 cd cowrie-dashboard
-pip install -r requirements.txt   # add one if not already present
+pip install -r requirements.txt   
 python app.py
 ```
 
