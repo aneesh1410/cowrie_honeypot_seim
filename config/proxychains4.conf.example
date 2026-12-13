@@ -1,0 +1,7 @@
+# Relevant part of /etc/proxychains4.conf
+strict_chain
+proxy_dns
+
+[ProxyList]
+# Tor default SOCKS port
+socks5 127.0.0.1 9050
