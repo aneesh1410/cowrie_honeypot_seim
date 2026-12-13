@@ -111,19 +111,6 @@ Open `http://127.0.0.1:5000` to see the SIEM dashboard (overview, GeoIP map, ses
 
 Cowrie, Python 3 / venv, Pinggy, HAProxy PROXY protocol, Tor, proxychains4, Flask, Leaflet + OpenStreetMap, VirusTotal API.
 
-## Before you push to GitHub
-
-- **Don't commit** `cowrie.json` logs, `.env`/API keys, real `userdb.txt`, or any downloaded samples — add them to `.gitignore`.
-- Sanitize `config/cowrie.cfg` if it contains anything environment-specific you don't want public (ports are usually fine; internal IPs/hostnames are not).
-- Redact real IPs, hostnames and tunnel URLs from any screenshots before adding them to the repo.
-- If `app.py` reads a VirusTotal API key, make sure it comes from an environment variable or `.env` file, not a hardcoded string.
-
-## Lessons learned
-
-- Behind a tunnel, Cowrie logs `127.0.0.1` unless the PROXY protocol is enabled on both the tunnel and Cowrie.
-- Free tunnels expire (60 minutes on Pinggy free), so they're suitable for short experiments only.
-- Honeypot data contains third-party IPs and credentials, so sanitize before sharing.
-
 ## License
 
 MIT, see [LICENSE](LICENSE).
