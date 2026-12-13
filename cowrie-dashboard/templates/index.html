@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cowrie SIEM Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<style>
+:root{
+  --bg:#141517; --panel:#1d1e21; --panel-2:#25272b; --line:#2e3136;
+  --text:#e4e7eb; --mute:#949ba4;
+  --green:#529e66; --blue:#4e8df5; --amber:#e5b54f; --orange:#d97b38; --coral:#c93b3b; --purple:#8a63d2; --teal:#38b2ac;
+  --sans:"Inter",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 var(--sans)}
+main{max-width:1520px;margin:0 auto;padding:14px 18px 48px}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+
+/* Header & Navigation */
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:12px}
+h1{margin:0;font-size:18px;font-weight:700;letter-spacing:-.01em}
+.meta{color:var(--mute);font-size:12px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;margin-right:6px}.dot.off{background:var(--coral)}
+button{font:inherit;font-size:12px;color:var(--text);background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:4px 10px;cursor:pointer}
+button:hover{border-color:var(--mute)}
+nav{display:flex;gap:4px;margin:10px 0 14px}
+nav button{background:transparent;border:1px solid transparent;color:var(--mute);font-weight:600;padding:5px 12px}
+nav button[aria-selected=true]{background:var(--panel);border-color:var(--line);color:var(--text)}
+nav .badge{margin-left:6px;font-size:10px;background:var(--coral);color:#fff;border-radius:99px;padding:1px 6px;font-weight:700}
+
+/* KPI Strip */
+.kpi-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin-bottom:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 12px}
+.kpi b{display:block;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+.kpi span{color:var(--mute);font-size:11px;text-transform:uppercase;letter-spacing:.03em}
+.kpi.hot b{color:var(--coral)}
+
+/* SIEM Grid Panels */
+.view{display:none}.view.on{display:block}
+.siem-top{display:grid;grid-template-columns:38% 1fr;gap:10px;margin-bottom:10px}
+.siem-left{display:flex;flex-direction:column;gap:10px}
+.siem-mid{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:10px;margin-bottom:10px}
+.siem-bot{display:grid;grid-template-columns:1.2fr 1fr;gap:10px}
+@media(max-width:1100px){.siem-top,.siem-mid,.siem-bot{grid-template-columns:1fr}}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 12px;display:flex;flex-direction:column}
+.card-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.card-hd h2{margin:0;font-size:13px;font-weight:600;color:var(--text)}
+.card-hd .sub{color:var(--mute);font-size:11px}
+
+/* SVG Charts */
+.chart-box{width:100%;height:155px;display:block}
+.legend{display:flex;gap:14px;color:var(--mute);font-size:11px;margin-bottom:4px;flex-wrap:wrap}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+
+/* GeoIP Map */
+.map-wrap{position:relative;flex:1;min-height:390px;border-radius:3px;overflow:hidden;border:1px solid var(--line);background:#0f1113}
+#map{width:100%;height:100%;min-height:390px;background:#0f1113}
+.leaflet-container{font-family:var(--sans);background:#0f1113}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:4px}
+.map-legend{position:absolute;bottom:10px;right:10px;z-index:800;background:rgba(20,21,23,.9);border:1px solid var(--line);border-radius:4px;padding:7px 10px;font-size:11px;color:var(--text)}
+.map-legend div{display:flex;align-items:center;gap:6px;margin-top:3px;font-variant-numeric:tabular-nums}
+.map-legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
+
+/* Donuts */
+.donuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;align-items:center;padding-top:6px}
+.donut-item{text-align:center}
+.donut-item svg{width:92px;height:92px;margin:0 auto;display:block}
+.donut-item .lbl{font-size:11px;color:var(--mute);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Tables & Bars */
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--mute);font-weight:600;padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:5px 8px;border-bottom:1px solid #26282c;vertical-align:top}
+td.m,.mono{font:12px var(--mono)}td.w{overflow-wrap:anywhere;max-width:300px}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.cc{display:inline-block;min-width:24px;text-align:center;font:600 10px var(--mono);background:var(--panel-2);border:1px solid var(--line);border-radius:3px;padding:0 3px;margin-right:6px;color:var(--text)}
+
+.bar{display:grid;grid-template-columns:1fr auto;gap:2px 8px;margin-bottom:7px;font-size:12px}
+.bar .n{overflow-wrap:anywhere}.bar .n.m{font-family:var(--mono)}
+.bar .c{color:var(--mute);font-variant-numeric:tabular-nums}
+.bar .fill{grid-column:1/-1;height:4px;border-radius:2px;background:var(--green)}
+
+/* Live Feed */
+.feed{height:310px;overflow-y:auto;border:1px solid var(--line);border-radius:3px;background:#121315;font:12px var(--mono)}
+.row{display:grid;grid-template-columns:58px 76px 135px 1fr;gap:8px;padding:4px 10px;border-bottom:1px solid #1f2125}
+.row .t{color:var(--mute)}.tag{font-weight:600}
+.k-login_ok .tag,.k-file .tag{color:var(--coral)}.k-login_fail .tag{color:var(--amber)}.k-command .tag{color:var(--green)}
+.k-connect .tag,.k-closed .tag,.k-client .tag,.k-other .tag{color:var(--mute)}
+.msg{overflow-wrap:anywhere}
+
+/* Pills & Collapsible Sessions */
+.pill{font-weight:600;font-size:11px;border-radius:3px;padding:1px 6px;border:1px solid;white-space:nowrap}
+.pill.bad{color:var(--coral);border-color:var(--coral)}.pill.warn{color:var(--amber);border-color:var(--amber)}
+.pill.ok{color:var(--green);border-color:var(--green)}.pill.dim{color:var(--mute);border-color:var(--line)}
+.sub{color:var(--mute);font-size:11px}.empty{color:var(--mute);padding:12px}
+details.ls{border:1px solid var(--line);border-radius:4px;margin-bottom:6px;background:var(--panel-2)}
+details.ls summary{cursor:pointer;padding:7px 12px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;list-style:none;font-size:12px}
+details.ls summary::-webkit-details-marker{display:none}
+details.ls summary::before{content:"▸";color:var(--mute)}
+details.ls[open] summary::before{content:"▾"}
+details.ls .cmds{border-top:1px solid var(--line);padding:6px 12px 10px;font:12px var(--mono);max-height:240px;overflow:auto;background:#121315}
+.cmds div{display:grid;grid-template-columns:58px 1fr;gap:8px;padding:2px 0}
+.cmds .t{color:var(--mute)}.cmds .c{color:var(--green);overflow-wrap:anywhere;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">
+    <h1>Cowrie Honeypot SIEM</h1>
+    <div class="meta">
+      <span><span class="dot" id="dot"></span><span id="status">Connecting…</span></span>
+      <span id="sensor"></span>
+      <span id="geo"></span>
+    </div>
+  </div>
+  <div class="meta">
+    <button id="fitmap">Reset Map</button>
+    <button id="pause">Pause</button>
+  </div>
+</header>
+
+<nav role="tablist" id="nav">
+  <button role="tab" data-v="overview">Dashboard Overview</button>
+  <button role="tab" data-v="attackers">GeoIP &amp; Attackers</button>
+  <button role="tab" data-v="sessions">Sessions &amp; Shell Logs</button>
+  <button role="tab" data-v="malware">Malware &amp; URLs<span class="badge" id="mbadge" hidden></span></button>
+</nav>
+
+<div class="kpi-bar" id="stats"></div>
+
+<!-- TAB 1: SIEM OVERVIEW (Matches Reference Layout) -->
+<div class="view" id="v-overview">
+  <div class="siem-top">
+    <div class="siem-left">
+      <div class="card">
+        <div class="card-hd"><h2>Honeypot Events Breakdown</h2><span class="sub">Total telemetry</span></div>
+        <svg class="chart-box" id="barChart" viewBox="0 0 460 155" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="card">
+        <div class="card-hd"><h2>Honeypot Events Histogram</h2><span class="sub">Last 60 minutes</span></div>
+        <div class="legend">
+          <span><i style="background:var(--green)"></i>Events</span>
+          <span><i style="background:var(--blue)"></i>Unique Source IPs</span>
+          <span><i style="background:var(--amber)"></i>Login Attempts</span>
+        </div>
+        <svg class="chart-box" id="lineChart" viewBox="0 0 460 140" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><h2>Honeypot Attack Map (GeoIP)</h2><span class="sub" id="mapCount">0 geolocated clusters</span></div>
+      <div class="map-wrap">
+        <div id="map"></div>
+        <div class="map-legend" id="mapLegend">
+          <strong>Attack Count</strong>
+          <div><i style="background:#e5b54f"></i>1 – 10</div>
+          <div><i style="background:#d97b38"></i>11 – 50</div>
+          <div><i style="background:#c93b3b"></i>51+</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="siem-mid">
+    <div class="card">
+      <div class="card-hd"><h2>Top Countries by Protocol / Port</h2><span class="sub">Top 4 origins</span></div>
+      <div class="legend" id="protoLegend"></div>
+      <div class="donuts" id="donuts"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><h2>Cowrie Top 10 Usernames</h2></div>
+      <div class="tw"><table>
+        <thead><tr><th>Usernames</th><th class="num">Count</th></tr></thead>
+        <tbody id="topUsers"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><h2>Cowrie Top 10 Passwords</h2></div>
+      <div class="tw"><table>
+        <thead><tr><th>Top 10 Passwords</th><th class="num">Count</th></tr></thead>
+        <tbody id="topPasswords"></tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <div class="siem-bot">
+    <div class="card">
+      <div class="card-hd"><h2>Live Event Stream</h2><span class="sub">Real-time tail</span></div>
+      <div class="feed" id="feed"><div class="empty">Waiting for events…</div></div>
+    </div>
+    <div class="card">
+      <div class="card-hd"><h2>Top Commands &amp; SSH Clients</h2></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div><div class="sub" style="margin-bottom:6px">COMMANDS</div><div id="topCmds"></div></div>
+        <div><div class="sub" style="margin-bottom:6px">SSH CLIENTS</div><div id="topClients"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TAB 2: ATTACKERS & COUNTRIES -->
+<div class="view" id="v-attackers">
+  <div class="siem-bot">
+    <div class="card">
+      <div class="card-hd"><h2>Attacking Countries</h2></div>
+      <div class="tw"><table>
+        <thead><tr><th>Country</th><th class="num">Sessions</th><th class="num">Unique IPs</th><th class="num">Logins</th><th class="num">Got In</th></tr></thead>
+        <tbody id="ctable"></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-hd"><h2>Top Source IPs</h2></div>
+      <div class="tw"><table>
+        <thead><tr><th>IP Address</th><th>Location</th><th>ISP / Network</th><th class="num">Sessions</th><th>Intel</th></tr></thead>
+        <tbody id="atable"></tbody>
+      </table></div>
+    </div>
+  </div>
+</div>
+
+<!-- TAB 3: SESSIONS & SHELL LOGS -->
+<div class="view" id="v-sessions">
+  <div class="card" style="margin-bottom:10px">
+    <div class="card-hd"><h2>Last 10 Logged-In Interactive Sessions</h2><span class="sub">Click a session to inspect executed shell commands</span></div>
+    <div id="loggedin"></div>
+  </div>
+  <div class="card">
+    <div class="card-hd"><h2>Recent Sessions</h2></div>
+    <div class="tw"><table>
+      <thead><tr><th>Started</th><th>Source IP</th><th>Client</th><th class="num">Logins</th><th>Status</th><th class="num">Duration</th><th>Last Commands</th></tr></thead>
+      <tbody id="sessions"></tbody>
+    </table></div>
+  </div>
+</div>
+
+<!-- TAB 4: MALWARE & URLS -->
+<div class="view" id="v-malware">
+  <div class="card" style="margin-bottom:10px">
+    <div class="card-hd"><h2>Captured Malware Samples</h2><span class="sub" id="vtnote"></span></div>
+    <div class="tw"><table>
+      <thead><tr><th>Verdict</th><th>Sample / SHA-256</th><th>Source URL</th><th class="num">Seen</th><th>Last Seen</th></tr></thead>
+      <tbody id="ftable"></tbody>
+    </table></div>
+  </div>
+  <div class="card">
+    <div class="card-hd"><h2>Defanged URLs Seen in Payloads</h2></div>
+    <div id="utop"></div>
+  </div>
+</div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const defang = s => esc(String(s).replace(/^http/i, "hxxp").replace(/\./g, "[.]"));
+const cc = c => c && c !== "--" && c !== "??" ? `<span class="cc">${esc(c)}</span>` : `<span class="cc">··</span>`;
+const LABEL = {login_ok:"login ok",login_fail:"login fail",command:"command",connect:"connect",closed:"closed",client:"client",file:"file",other:"other"};
+const PROTO_COLORS = ["#4e8df5","#c93b3b","#529e66","#e5b54f","#8a63d2","#38b2ac"];
+
+let lastId = 0, paused = false, data = null;
+
+// Navigation
+function showView(v) {
+  if (!["overview","attackers","sessions","malware"].includes(v)) v = "overview";
+  document.querySelectorAll(".view").forEach(el => el.classList.toggle("on", el.id === "v-" + v));
+  document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.v === v));
+  location.hash = v;
+  if (v === "overview" && map) setTimeout(() => map.invalidateSize(), 50);
+}
+$("nav").onclick = e => { const b = e.target.closest("button"); if (b) showView(b.dataset.v); };
+$("pause").onclick = () => { paused = !paused; $("pause").textContent = paused ? "Resume" : "Pause"; if (!paused) poll(); };
+
+// Initialize Leaflet Dark GeoIP Map
+const map = L.map("map", { center: [22, 12], zoom: 2, minZoom: 2, maxZoom: 10, worldCopyJump: true });
+L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+  attribution: '&copy; OpenStreetMap &copy; CARTO',
+  subdomains: "abcd",
+  maxZoom: 19
+}).addTo(map);
+const markerLayer = L.layerGroup().addTo(map);
+$("fitmap").onclick = () => map.setView([22, 12], 2);
+
+function renderMap(points) {
+  markerLayer.clearLayers();
+  $("mapCount").textContent = `${points.length} geolocated cluster${points.length === 1 ? "" : "s"}`;
+  points.forEach(p => {
+    const color = p.count > 50 ? "#c93b3b" : p.count > 10 ? "#d97b38" : "#e5b54f";
+    const radius = Math.min(20, Math.max(5, 4 + Math.log2(p.count + 1) * 2.5));
+    const place = [p.city, p.country].filter(Boolean).join(", ") || "Unknown";
+    L.circleMarker([p.lat, p.lon], {
+      radius,
+      fillColor: color,
+      color: "#141517",
+      weight: 1,
+      opacity: 0.9,
+      fillOpacity: 0.85
+    })
+    .bindPopup(`<strong>${esc(place)} (${esc(p.cc)})</strong><br>Sessions: <b>${p.count}</b><br>Unique IPs: <b>${p.ips}</b>`)
+    .addTo(markerLayer);
+  });
+}
+
+function renderStats(t) {
+  const items = [
+    ["Sessions", t.sessions],
+    ["Open Now", t.open],
+    ["Unique IPs", t.unique_ips],
+    ["Countries", t.countries],
+    ["Login Attempts", t.logins],
+    ["Successful Logins", t.login_ok, "hot"],
+    ["Commands Run", t.commands],
+    ["Malware Samples", t.samples, t.samples ? "hot" : ""]
+  ];
+  $("stats").innerHTML = items.map(([l, v, c]) => `<div class="kpi ${c||""}"><b>${v.toLocaleString()}</b><span>${l}</span></div>`).join("");
+  $("mbadge").hidden = !t.flagged;
+  $("mbadge").textContent = t.flagged;
+}
+
+function renderBarChart(t) {
+  const cats = [
+    { label: "Sessions", val: t.sessions, color: "#529e66" },
+    { label: "Logins", val: t.logins, color: "#529e66" },
+    { label: "Got In", val: t.login_ok, color: "#c93b3b" },
+    { label: "Commands", val: t.commands, color: "#4e8df5" },
+    { label: "Malware", val: t.samples, color: "#e5b54f" }
+  ];
+  const W = 460, H = 155, padB = 22, padT = 16;
+  const max = Math.max(5, ...cats.map(c => c.val));
+  const bw = W / cats.length;
+  let out = `<line x1="0" x2="${W}" y1="${H-padB}" y2="${H-padB}" stroke="var(--line)"/>`;
+  cats.forEach((c, i) => {
+    const h = (c.val / max) * (H - padB - padT);
+    const x = i * bw + 14;
+    const w = bw - 28;
+    const y = H - padB - h;
+    out += `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(h, 2)}" fill="${c.color}" rx="2"/>`;
+    out += `<text x="${x + w/2}" y="${y - 4}" fill="var(--text)" font-size="11" text-anchor="middle">${c.val}</text>`;
+    out += `<text x="${x + w/2}" y="${H - 6}" fill="var(--mute)" font-size="11" text-anchor="middle">${c.label}</text>`;
+  });
+  $("barChart").innerHTML = out;
+}
+
+function renderLineChart(tl) {
+  const W = 460, H = 140, padB = 20, padT = 10;
+  if (!tl.length) { $("lineChart").innerHTML = ""; return; }
+  const max = Math.max(5, ...tl.map(d => d.events));
+  const stepX = W / Math.max(1, tl.length - 1);
+  const y = v => H - padB - (v / max) * (H - padB - padT);
+
+  const pathFor = key => tl.map((d, i) => `${i === 0 ? "M" : "L"}${(i * stepX).toFixed(1)},${y(d[key]).toFixed(1)}`).join(" ");
+  let out = `<line x1="0" x2="${W}" y1="${H-padB}" y2="${H-padB}" stroke="var(--line)"/>`;
+  out += `<path d="${pathFor("events")}" fill="none" stroke="#529e66" stroke-width="2"/>`;
+  out += `<path d="${pathFor("unique_ips")}" fill="none" stroke="#4e8df5" stroke-width="1.8"/>`;
+  out += `<path d="${pathFor("logins")}" fill="none" stroke="#e5b54f" stroke-width="1.5" stroke-dasharray="3,2"/>`;
+
+  tl.forEach((d, i) => {
+    if (i % 12 === 0) out += `<text x="${i * stepX}" y="${H - 4}" fill="var(--mute)" font-size="10">${d.t}</text>`;
+  });
+  out += `<text x="${W - 4}" y="12" fill="var(--mute)" font-size="10" text-anchor="end">peak: ${max}/min</text>`;
+  $("lineChart").innerHTML = out;
+}
+
+function renderDonuts(countries, protos) {
+  const protoNames = protos.map(p => p.name);
+  $("protoLegend").innerHTML = protoNames.map((p, i) =>
+    `<span><i style="background:${PROTO_COLORS[i % PROTO_COLORS.length]}"></i>${esc(p)}</span>`
+  ).join("");
+
+  const top4 = countries.filter(c => c.cc !== "--" && c.cc !== "??").slice(0, 4);
+  if (!top4.length) {
+    $("donuts").innerHTML = `<div class="empty">Waiting for GeoIP country data…</div>`;
+    return;
+  }
+  const r = 34, cx = 46, cy = 46, circ = 2 * Math.PI * r;
+  $("donuts").innerHTML = top4.map(c => {
+    const entries = Object.entries(c.protos || {});
+    const total = entries.reduce((a, [, v]) => a + v, 0) || 1;
+    let offset = 0;
+    const arcs = entries.map(([pname, val]) => {
+      const idx = Math.max(0, protoNames.indexOf(pname));
+      const color = PROTO_COLORS[idx % PROTO_COLORS.length];
+      const len = (val / total) * circ;
+      const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="11"
+        stroke-dasharray="${len.toFixed(1)} ${(circ - len).toFixed(1)}" stroke-dashoffset="${(-offset).toFixed(1)}"
+        transform="rotate(-90 ${cx} ${cy})"/>`;
+      offset += len;
+      return seg;
+    }).join("");
+    return `<div class="donut-item">
+      <svg viewBox="0 0 92 92">${arcs}<text x="${cx}" y="${cy+4}" fill="var(--text)" font-size="12" font-weight="700" text-anchor="middle">${c.sessions}</text></svg>
+      <div class="lbl" title="${esc(c.country)}">${esc(c.country)}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderTopTables(top) {
+  const rows = list => list.length
+    ? list.map(r => `<tr><td class="m">${esc(r.name) || "<span class='sub'>(empty)</span>"}</td><td class="num">${r.count}</td></tr>`).join("")
+    : `<tr><td colspan="2" class="empty">No data yet</td></tr>`;
+  $("topUsers").innerHTML = rows(top.users || []);
+  $("topPasswords").innerHTML = rows(top.passwords || []);
+}
+
+function bars(el, list, fmt, mono) {
+  if (!list || !list.length) { el.innerHTML = `<div class="empty">No data yet.</div>`; return; }
+  const max = list[0].count;
+  el.innerHTML = list.slice(0, 8).map(r => `<div class="bar"><span class="n ${mono?"m":""}">${fmt(r)}</span><span class="c">${r.count}</span>
+    <div class="fill" style="width:${Math.max(3, r.count/max*100)}%"></div></div>`).join("");
+}
+
+function addEvents(evs, initial) {
+  const feed = $("feed");
+  if (!evs.length) return;
+  if (feed.querySelector(".empty")) feed.innerHTML = "";
+  const stick = feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 30;
+  evs.forEach(e => {
+    const d = document.createElement("div");
+    d.className = `row k-${e.kind}`;
+    d.innerHTML = `<span class="t">${esc(e.ts.slice(11,19))}</span><span class="tag">${LABEL[e.kind]}</span><span>${cc(e.cc)}${esc(e.src_ip)}</span><span class="msg">${esc(e.message || e.eventid)}</span>`;
+    feed.appendChild(d);
+  });
+  while (feed.children.length > 300) feed.removeChild(feed.firstChild);
+  if (stick || initial) feed.scrollTop = feed.scrollHeight;
+}
+
+function renderAttackers(d) {
+  $("ctable").innerHTML = d.countries.map(c => `<tr><td>${cc(c.cc)}${esc(c.country)}</td><td class="num">${c.sessions}</td>
+    <td class="num">${c.ips}</td><td class="num">${c.logins}</td><td class="num">${c.success}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">No sessions yet.</td></tr>`;
+  $("atable").innerHTML = d.attackers.map(a => `<tr><td class="m">${esc(a.ip)}</td><td>${cc(a.cc)}${esc([a.city, a.country].filter(Boolean).join(", ") || "Looking up…")}</td>
+    <td>${esc(a.isp || "-")}</td><td class="num">${a.sessions}</td>
+    <td><a href="https://www.virustotal.com/gui/ip-address/${encodeURIComponent(a.ip)}" target="_blank" rel="noopener noreferrer">VirusTotal</a></td></tr>`).join("") || `<tr><td colspan="5" class="empty">No attackers yet.</td></tr>`;
+}
+
+function renderSessions(rows) {
+  $("sessions").innerHTML = rows.map(s => {
+    const st = s.open ? `<span class="pill ok">open</span>` : s.success ? `<span class="pill bad">logged in</span>` : `<span class="pill dim">no access</span>`;
+    const dur = s.duration_ms == null ? "-" : (s.duration_ms / 1000).toFixed(1) + " s";
+    return `<tr><td class="m">${esc(s.start.replace("T"," ").slice(0,19))}</td><td class="m">${cc(s.cc)}${esc(s.src_ip)}<div class="sub">${esc(s.city)}</div></td>
+      <td class="m w">${esc(s.client || "-")}</td><td class="num">${s.logins}</td><td>${st}</td><td class="num">${dur}</td>
+      <td class="m w">${s.commands.length ? s.commands.map(esc).join("<br>") : "-"}</td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="empty">No sessions yet.</td></tr>`;
+}
+
+const openSess = new Set();
+let lastLI = "";
+$("loggedin").addEventListener("toggle", e => {
+  const sid = e.target.dataset && e.target.dataset.sid;
+  if (sid) e.target.open ? openSess.add(sid) : openSess.delete(sid);
+}, true);
+
+function renderLoggedIn(list) {
+  const sig = JSON.stringify(list);
+  if (sig === lastLI) return;
+  lastLI = sig;
+  $("loggedin").innerHTML = list.map(s => {
+    const dur = s.duration_ms == null ? "" : (s.duration_ms / 1000).toFixed(1) + " s";
+    const st = s.open ? `<span class="pill ok">open</span>` : `<span class="pill bad">logged in</span>`;
+    const body = s.commands.length
+      ? s.commands.map(c => `<div><span class="t">${esc(c.ts.slice(11,19))}</span><span class="c">${esc(c.cmd)}</span></div>`).join("")
+      : `<span class="sub">No commands were run in this session.</span>`;
+    return `<details class="ls" data-sid="${esc(s.session)}" ${openSess.has(s.session) ? "open" : ""}>
+      <summary><span class="mono">${esc(s.start.replace("T"," ").slice(0,19))}</span>
+        <span class="mono">${cc(s.cc)}${esc(s.src_ip)}</span><span class="sub">${esc(s.city)}</span>
+        <span class="sub">${esc(s.client)}</span><span>${s.total} cmd${s.total === 1 ? "" : "s"}</span>
+        <span class="sub">${dur}</span>${st}</summary>
+      <div class="cmds">${body}</div></details>`;
+  }).join("") || `<div class="empty">No attacker has logged in yet.</div>`;
+}
+
+function renderMalware(d) {
+  $("vtnote").textContent = d.vt_enabled ? "VirusTotal SHA-256 hash lookups active" : "Set VT_API_KEY to enable auto-verdicts";
+  $("ftable").innerHTML = d.files.map(f => {
+    const v = f.vt;
+    let pill = `<span class="pill dim">queued</span>`;
+    if (!d.vt_enabled) pill = `<span class="pill dim">not checked</span>`;
+    else if (v && v.state === "unknown") pill = `<span class="pill warn">not on VT</span>`;
+    else if (v && v.state === "found") {
+      const m = v.stats.malicious || 0, tot = Object.values(v.stats).reduce((a, b) => a + b, 0) || 1;
+      pill = `<span class="pill ${m >= 5 ? "bad" : m > 0 ? "warn" : "ok"}">${m}/${tot} engines</span>`;
+    }
+    return `<tr><td>${pill}</td>
+      <td><div>${esc((v && (v.label || v.name)) || f.names[0] || "unnamed")}</div>
+        <a class="mono" href="https://www.virustotal.com/gui/file/${f.sha}" target="_blank" rel="noopener noreferrer">${f.sha.slice(0,20)}…</a></td>
+      <td class="m w">${f.urls.length ? f.urls.map(defang).join("<br>") : "-"}</td>
+      <td class="num">${f.count}×</td>
+      <td>${esc(f.last.replace("T"," ").slice(0,19))}</td></tr>`;
+  }).join("") || `<tr><td colspan="5" class="empty">No malware samples captured yet.</td></tr>`;
+  bars($("utop"), d.urls, r => defang(r.name), true);
+}
+
+async function poll() {
+  if (paused) return;
+  try {
+    data = await (await fetch(`/api/state?after=${lastId}`)).json();
+    const initial = lastId === 0;
+    lastId = data.last_id;
+    $("dot").className = "dot"; $("status").textContent = "Live";
+    $("sensor").textContent = data.sensors.length ? "Sensor: " + data.sensors.join(", ") : "";
+    $("geo").textContent = data.geo_pending ? `Geolocating ${data.geo_pending} IPs…` : "";
+
+    renderStats(data.totals);
+    renderBarChart(data.totals);
+    renderLineChart(data.timeline);
+    renderMap(data.map_points || []);
+    renderDonuts(data.countries || [], data.top.protocols || []);
+    renderTopTables(data.top);
+    bars($("topCmds"), data.top.commands, r => esc(r.name) || "(empty)", true);
+    bars($("topClients"), data.top.clients, r => esc(r.name) || "(empty)", true);
+    renderAttackers(data);
+    renderSessions(data.sessions);
+    renderLoggedIn(data.logged_in);
+    renderMalware(data);
+    addEvents(data.events, initial);
+  } catch (err) {
+    $("dot").className = "dot off";
+    $("status").textContent = "Server unreachable";
+  }
+}
+
+showView(location.hash.slice(1));
+poll();
+setInterval(poll, 2500);
+</script>
+</body>
+</html>
