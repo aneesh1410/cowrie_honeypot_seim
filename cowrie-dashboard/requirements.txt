@@ -1,0 +1,6 @@
+Flask>=3.0,<4.0
+
+# Optional: enables offline GeoIP lookups via the GEOIP_DB env var
+# (MaxMind GeoLite2-City.mmdb). Without it, the app falls back to the
+# free ip-api.com batch endpoint over the network.
+# geoip2>=4.8,<5.0
